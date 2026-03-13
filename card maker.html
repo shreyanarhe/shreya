@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Surprise Card Maker</title>
+<style>
+:root {
+  --primary: #6366f1;
+  --card-width: 500px;
+  --card-height: 350px;
+}
+body {
+  font-family: 'Segoe UI', sans-serif;
+  margin: 0; display: flex; height: 100vh; overflow: hidden;
+  background: #f0f2f5;
+}
+.app-container { display: flex; width: 100%; height: 100%; }
+.controls {
+  width: 350px; background: white; padding: 20px; border-right:1px solid #ddd;
+  display: flex; flex-direction: column; gap: 15px; overflow-y: auto;
+}
+.preview-area {
+  flex:1; display:flex; justify-content:center; align-items:center;
+  background-image: radial-gradient(#cbd5e1 1px, transparent 1px); background-size:20px 20px;
+}
+.card-wrapper { width: var(--card-width); height: var(--card-height); perspective:1000px; }
+.card { width:100%; height:100%; transform-style: preserve-3d; transition: transform 1s; cursor:pointer; }
+.card.closed { transform: rotateY(0deg); }
+.card.open { transform: rotateY(-160deg); }
+.card-face { position:absolute; width:100%; height:100%; backface-visibility:hidden; border-radius:8px;
+  display:flex; justify-content:center; align-items:center; flex-direction:column; box-shadow:0 10px 20px rgba(0,0,0,0.15);
+}
+.card-front { background:#e2e8f0; border:2px solid #cbd5e1; z-index:2; }
+.card-front h2 { color:#64748b; margin:0; font-size:1.5rem; }
+.card-front p { color:#94a3b8; font-size:0.9rem; }
+.timer-display { font-size:2rem; font-weight:bold; color: var(--primary); margin:10px 0; }
+.card-back { background:white; transform:rotateY(180deg); padding:20px; text-align:center; }
+canvas { width:100%; height:100%; object-fit:contain; }
+.btn { padding:10px; border:none; border-radius:4px; cursor:pointer; font-weight:600; }
+.btn-primary { background: var(--primary); color:white; }
+.btn-primary:hover { background:#4f46e5; }
+.btn-record { background:#ef4444; color:white; }
+.btn-record.recording { animation:pulse 1.5s infinite; }
+@keyframes pulse {
+  0% { box-shadow:0 0 0 0 rgba(239,68,68,0.7);}
+  70% { box-shadow:0 0 0 10px rgba(239,68,68,0);}
+  100%{ box-shadow:0 0 0 0 rgba(239,68,68,0);}
+}
+.audio-player { width:100%; margin-top:5px; }
+textarea { resize: vertical; height:80px; }
+input[type="color"] { width:100%; height:40px; border:none; border-radius:4px; cursor:pointer; }
+</style>
+</head>
+<body>
+
+<div class="app-container">
+  <div class="controls">
+    <h1>🎁 Surprise Card Maker</h1>
+    <div>
+      <label>⏱️ Timer (Seconds)</label>
+      <input type="number" id="timerInput" value="5" min="0" max="60">
+      <button class="btn btn-primary" onclick="startTimer()">Start Countdown</button>
+    </div>
+    <div>
+      <label>📷 Upload Photo</label>
+      <input type="file" id="photoInput" accept="image/*" onchange="loadPhoto(event)">
+    </div>
+    <div>
+      <label>✍️ Write a Letter</label>
+      <textarea id="letterText" oninput="updateCard()">Happy Birthday! Have a great day.</textarea>
+    </div>
+    <div>
+      <label>Card Background</label>
+      <input type="color" id="bgColor" value="#ffffff" oninput="updateCard()">
+    </div>
+    <div>
+      <label>🎤 Voice Message</label>
+      <button class="btn btn-record" id="recordBtn" onclick="toggleRecording()">Record Message</button>
+      <audio id="audioPlayer" class="audio-player" controls></audio>
+    </div>
+  </div>
+
+  <div class="preview-area">
+    <div class="card-wrapper">
+      <div class="card closed" id="card">
+        <div class="card-face card-front">
+          <h2>For You</h2>
+          <p>Click to Open</p>
+          <div class="timer-display" id="timerDisplay">00:00</div>
+        </div>
+        <div class="card-face card-back">
+          <canvas id="cardCanvas" width="500" height="350"></canvas>
+          <audio id="autoAudio" class="audio-player" controls></audio>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas=document.getElementById("cardCanvas");
+const ctx=canvas.getContext("2d");
+const card=document.getElementById("card");
+const timerDisplay=document.getElementById("timerDisplay");
+let timerInterval=null;
+let uploadedImage=null;
+
+// Draw Card Content
+function updateCard(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle=document.getElementById("bgColor").value;
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  if(uploadedImage){
+    const padding=40;
+    let w=canvas.width-2*padding;
+    let h=w*(uploadedImage.height/uploadedImage.width);
+    if(h>canvas.height-2*padding) { const scale=(canvas.height-2*padding)/h; w*=scale; h*=scale; }
+    ctx.drawImage(uploadedImage,padding,padding,w,h);
+  }
+  const text=document.getElementById("letterText").value;
+  ctx.fillStyle="#333"; ctx.font="18px Arial"; ctx.textAlign="center"; ctx.textBaseline="middle";
+  const words=text.split(' '); let line=''; let y=175; const lh=25;
+  for(let n=0;n<words.length;n++){
+    let testLine=line+words[n]+' ';
+    if(ctx.measureText(testLine).width>400 && n>0){ctx.fillText(line,250,y); line=words[n]+' '; y+=lh;}
+    else line=testLine;
+  }
+  ctx.fillText(line,250,y);
+}
+window.onload=updateCard;
+
+// Photo Upload
+function loadPhoto(event){
+  const file=event.target.files[0];
+  if(file){
+    const img=new Image();
+    img.onload=()=>{uploadedImage=img; updateCard();}
+    img.src=URL.createObjectURL(file);
+  }
+}
+
+// Timer
+function startTimer(){
+  if(timerInterval) clearInterval(timerInterval);
+  let sec=parseInt(document.getElementById("timerInput").value);
+  timerDisplay.innerText=`00:${sec<10?'0'+sec:sec}`;
+  timerInterval=setInterval(()=>{
+    sec--;
+    timerDisplay.innerText=`00:${sec<10?'0'+sec:sec}`;
+    if(sec<=0){clearInterval(timerInterval); openCard();}
+  },1000);
+}
+
+// Open Card
+function openCard(){
+  card.classList.remove("closed"); card.classList.add("open"); timerDisplay.innerText="OPEN!";
+  if(audioPlayer.src) audioPlayer.play();
+}
+
+// Voice Recording
+const recordBtn=document.getElementById("recordBtn");
+const audioPlayer=document.getElementById("audioPlayer");
+let mediaRecorder=null, audioChunks=[];
+async function toggleRecording(){
+  if(mediaRecorder && mediaRecorder.state==="recording"){
+    mediaRecorder.stop(); recordBtn.classList.remove("recording"); return;
+  }
+  if(!navigator.mediaDevices) return alert("Audio not supported");
+  const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+  mediaRecorder=new MediaRecorder(stream);
+  audioChunks=[];
+  mediaRecorder.ondataavailable=e=>audioChunks.push(e.data);
+  mediaRecorder.onstop=()=>{
+    const blob=new Blob(audioChunks,{type:'audio/webm'});
+    audioPlayer.src=URL.createObjectURL(blob);
+  };
+  mediaRecorder.start(); recordBtn.classList.add("recording");
+}
+
+// Manual click to open
+card.addEventListener("click",openCard);
+</script>
+
+</body>
+</html>
